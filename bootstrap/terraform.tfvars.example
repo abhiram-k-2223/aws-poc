@@ -1,0 +1,14 @@
+# Copy to bootstrap/terraform.tfvars (gitignored) and replace every placeholder.
+# `prefix`, `owner`, `cost_center`, `environment` and `aws_region` must match infra/terraform.tfvars.
+prefix        = "tkt-abc"
+owner         = "Your Name"
+cost_center   = "Fresher-Batch-2026"
+environment   = "dev"
+aws_region    = "ap-south-1"
+github_repo   = "your-github-username/your-repo-name"
+
+# Optional: reuse an existing GitHub OIDC provider in a shared AWS account.
+# Find it with:
+#   aws iam list-open-id-connect-providers
+#   aws iam get-open-id-connect-provider --open-id-connect-provider-arn <arn>
+# existing_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

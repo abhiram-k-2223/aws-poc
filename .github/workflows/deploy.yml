@@ -1,0 +1,124 @@
+name: Deploy TicketDesk API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-scan-build-deploy-smoke:
+    name: Test, scan, build, deploy, smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            app/requirements.txt
+            app/requirements-dev.txt
+            lambda/requirements.txt
+
+      - name: Install test dependencies
+        run: pip install -r app/requirements-dev.txt
+
+      - name: Run unit tests
+        run: python -m pytest app/tests lambda/tests -q
+
+      - name: Secret scan (gitleaks)
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/repo" \
+            -w /repo \
+            zricethezav/gitleaks:v8.21.2 \
+            detect --source . --redact --verbose
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: ticketdesk-github-actions
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push API image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker build --platform linux/amd64 -t "${IMAGE}" .
+          docker push "${IMAGE}"
+
+      - name: Deploy new task definition revision to ECS
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+          ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+          TASK_DEFINITION_FAMILY: ${{ vars.TASK_DEFINITION_FAMILY }}
+          CONTAINER_NAME: ${{ vars.CONTAINER_NAME }}
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+
+          CURRENT_DEF="$(aws ecs describe-task-definition \
+            --task-definition "${TASK_DEFINITION_FAMILY}" \
+            --query 'taskDefinition' \
+            --output json)"
+
+          NEW_DEF="$(printf '%s' "${CURRENT_DEF}" | jq \
+            --arg image "${IMAGE}" \
+            --arg container "${CONTAINER_NAME}" \
+            'del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+             | .containerDefinitions |= map(if .name == $container then .image = $image else . end)')"
+
+          printf '%s' "${NEW_DEF}" | jq -e \
+            --arg container "${CONTAINER_NAME}" \
+            --arg image "${IMAGE}" \
+            'any(.containerDefinitions[]; .name == $container and .image == $image)' > /dev/null
+
+          NEW_TASK_DEF_ARN="$(aws ecs register-task-definition \
+            --cli-input-json "${NEW_DEF}" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)"
+          echo "Registered task definition: ${NEW_TASK_DEF_ARN}"
+
+          aws ecs update-service \
+            --cluster "${ECS_CLUSTER}" \
+            --service "${ECS_SERVICE}" \
+            --task-definition "${NEW_TASK_DEF_ARN}" \
+            --force-new-deployment > /dev/null
+
+          aws ecs wait services-stable \
+            --cluster "${ECS_CLUSTER}" \
+            --services "${ECS_SERVICE}"
+
+      - name: Smoke test deployed app
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: python3 scripts/smoke_test.py "${APP_URL}"

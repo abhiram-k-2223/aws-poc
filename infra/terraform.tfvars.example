@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars (gitignored) and replace every placeholder.
+prefix        = "tkt-abc"
+owner         = "Your Name"
+cost_center   = "Fresher-Batch-2026"
+environment   = "dev"
+aws_region    = "ap-south-1"
+alarm_email   = "you@example.com"
+
+# Optional overrides (defaults shown).
+# vpc_cidr                = "10.20.0.0/16"
+# public_subnet_cidrs     = ["10.20.1.0/24", "10.20.2.0/24"]
+# private_subnet_cidrs    = ["10.20.101.0/24", "10.20.102.0/24"]
+# image_tag               = "" # empty = full git commit SHA; never "latest"
+# desired_count           = 1
+# api_cpu                 = 256
+# api_memory              = 512
+# db_instance_class       = "db.t4g.micro"
+# db_engine_version       = "16"
+# db_allocated_storage    = 20
+# db_backup_retention_period = 7
+# db_multi_az             = false
+# db_name                 = "ticketdesk"
+# db_username             = "ticketdesk"
+# log_retention_days      = 7
