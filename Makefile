@@ -2,6 +2,7 @@ SHELL := /bin/bash
 
 PYTHON ?= python3
 BASE_URL ?=
+COMPOSE ?= $(shell if command -v docker >/dev/null 2>&1; then echo "docker compose"; elif command -v podman-compose >/dev/null 2>&1; then echo "podman-compose"; else echo "docker compose"; fi)
 TF_DIR := infra
 BOOTSTRAP_DIR := bootstrap
 
@@ -11,10 +12,10 @@ test:
 	$(PYTHON) -m pytest app/tests lambda/tests -q
 
 local-up:
-	docker compose up --build -d
+	$(COMPOSE) up --build -d
 
 local-down:
-	docker compose down
+	$(COMPOSE) down
 
 bootstrap:
 	terraform -chdir=$(BOOTSTRAP_DIR) init

@@ -21,9 +21,21 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
 registry="${repo_url%%/*}"
 
+container_cli="${CONTAINER_ENGINE:-}"
+if [ -z "$container_cli" ]; then
+  if command -v docker >/dev/null 2>&1; then
+    container_cli=docker
+  elif command -v podman >/dev/null 2>&1; then
+    container_cli=podman
+  else
+    echo "neither docker nor podman found; install one or set CONTAINER_ENGINE" >&2
+    exit 1
+  fi
+fi
+
 aws ecr get-login-password --region "$region" \
-  | docker login --username AWS --password-stdin "$registry"
+  | "$container_cli" login --username AWS --password-stdin "$registry"
 
 cd "$repo_root"
-docker build --platform linux/amd64 -f lambda/Dockerfile -t "${repo_url}:${tag}" lambda
-docker push "${repo_url}:${tag}"
+"$container_cli" build --platform linux/amd64 -f lambda/Dockerfile -t "${repo_url}:${tag}" lambda
+"$container_cli" push "${repo_url}:${tag}"

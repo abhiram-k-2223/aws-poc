@@ -86,9 +86,11 @@ documents for this POC; this README is the deploy-from-zero guide.
 
 ## Prerequisites
 
-- **Docker** (running, with `buildx`; on Apple Silicon enable amd64 emulation —
-  Docker Desktop does by default). Terraform's `local-exec` builds and pushes
-  both images, so **Docker must be running during `terraform apply`**.
+- **Docker or Podman** (running; Podman is auto-detected by the image build
+  scripts, or set `CONTAINER_ENGINE=docker|podman`; on Apple Silicon enable
+  amd64 emulation). Terraform's `local-exec` builds and pushes both images, so
+  the container engine **must be running during `terraform apply`**. Local dev
+  uses `docker compose` or `podman-compose` automatically.
 - **Terraform >= 1.6**
 - **AWS CLI v2**, configured (`aws sts get-caller-identity`) with permissions
   to create the resources above in the shared pod account.
@@ -186,7 +188,7 @@ first run, mostly waiting for RDS. During apply Terraform:
 
 1. creates the network, ECR repos, ALB, RDS, S3 buckets, CloudFront, IAM roles;
 2. runs `scripts/build_push_image.sh` and `scripts/build_push_lambda.sh`
-   (Docker builds `linux/amd64`, logs in to ECR itself, pushes `<git-sha>` tags);
+   (`docker`/`podman` builds `linux/amd64`, logs in to ECR itself, pushes `<git-sha>` tags);
 3. creates the ECS task definition/service and waits for steady state;
 4. creates the Lambda function, bucket notification, CloudWatch dashboard and alarms.
 
@@ -260,7 +262,7 @@ concurrency group, and one job so any failure stops everything after it:
 2. Python 3.12 setup, `pip install -r app/requirements-dev.txt`, unit tests
 3. gitleaks secret scan (fails on findings)
 4. AWS credentials via OIDC (`secrets.AWS_ROLE_ARN`, `vars.AWS_REGION`)
-5. ECR login, `docker build --platform linux/amd64`, push
+5. ECR login, container image build `--platform linux/amd64`, push
    `<ECR_REGISTRY>/<ECR_REPOSITORY>:<GITHUB_SHA>`
 6. read the current task definition (`TASK_DEFINITION_FAMILY`), replace the
    `CONTAINER_NAME` container image with the new SHA tag using `jq`, strip
@@ -307,7 +309,7 @@ loading/retries, migrations, and thumbnail generation.
 
 ```bash
 cp .env.example .env      # optional; defaults work for local CRUD
-make local-up             # docker compose up --build -d
+make local-up             # docker compose or podman-compose up --build -d
 # open http://localhost:8000  (frontend served by the API via SERVE_STATIC=true)
 # health: http://localhost:8000/health
 make local-down
@@ -552,7 +554,7 @@ images are rebuilt and pushed and the app comes back. Push the rebuilt commit
 | Alarm emails not arriving | Confirm the SNS subscription from the email sent to `alarm_email`. Check the SNS topic `<prefix>-alarms` subscriptions. |
 | GitHub Actions can't assume role | Trust requires `repo:<github_repo>:ref:refs/heads/main` with audience `sts.amazonaws.com`, and the run must be on `main`. Recheck `github_repo` in `bootstrap/terraform.tfvars` and repo secret/variables. |
 | `make init` fails on backend | Bootstrap not applied, wrong AWS profile/region, or the state bucket/lock table are missing. `terraform -chdir=bootstrap output`. |
-| Docker build fails on Apple Silicon / wrong platform | Terraform and the workflow build `linux/amd64`; ensure Docker buildx/QEMU emulation is enabled. |
+| Container build fails on Apple Silicon / wrong platform | Terraform and the workflow build `linux/amd64`; ensure amd64 emulation (Docker buildx/QEMU or Podman) is enabled. |
 | `terraform plan` shows ECS task definition revision drift after CI | Expected when CI redeploys outside Terraform. Pull the latest `main` and run `make apply` to reconcile to the same commit SHA image. |
 | RDS takes long on first apply | Normal (several minutes). ECS waits for RDS and the app retries startup up to 120 s. |
 
